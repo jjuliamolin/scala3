@@ -352,7 +352,7 @@ private[semanticdb] object ExtractSemanticDB:
                   traverseChildren(tree)
             }
             if !excludeDef(tree.symbol) && (tree.span.hasLength || tree.symbol.isAnonymousClass) then
-              registerDefinition(tree.symbol, tree.nameSpan, symbolKinds(tree), tree.source)
+              registerDefinition(tree.symbol, tree.nameSpan, symbolKinds(tree), tree.source, Some(tree.span))
               val privateWithin = tree.symbol.privateWithin
               if privateWithin.exists then
                 registerUseGuarded(None, privateWithin, spanOfSymbol(privateWithin, tree.span, tree.source), tree.source)
@@ -376,7 +376,7 @@ private[semanticdb] object ExtractSemanticDB:
           if !excludeDef(ctorSym) then
             traverseAnnotsOfDefinition(ctorSym)
             ctorParams(tree.constr.termParamss, tree.constr.leadingTypeParams, tree.body)
-            registerDefinition(ctorSym, tree.constr.nameSpan.startPos, Set.empty, tree.source)
+            registerDefinition(ctorSym, tree.constr.nameSpan.startPos, Set.empty, tree.source, Some(tree.constr.span))
         case ReflectiveSelectableApply(qual, memberName, sel) =>
           traverse(sel.qualifier)
           val qualTpe = qual.symbol.info
@@ -544,8 +544,9 @@ private[semanticdb] object ExtractSemanticDB:
     private def registerSymbolSimple(sym: Symbol)(using Context): Unit =
       registerSymbol(sym, Set.empty)
 
-    private def registerOccurrence(symbol: String, span: Span, role: SymbolOccurrence.Role, treeSource: SourceFile)(using Context): Unit =
-      val occ = SymbolOccurrence(range(span, treeSource), symbol, role)
+    private def registerOccurrence(symbol: String, span: Span, role: SymbolOccurrence.Role, treeSource: SourceFile, enclosingSpan: Option[Span] = None)(using Context): Unit =
+      val enclosing = enclosingSpan.filter(_.hasLength).flatMap(range(_, treeSource))
+      val occ = SymbolOccurrence(range(span, treeSource), symbol, role, enclosing)
       if !generated.contains(occ) && occ.symbol.nonEmpty then
         occurrences += occ
         generated += occ
@@ -560,7 +561,7 @@ private[semanticdb] object ExtractSemanticDB:
     private def registerUse(symbol: String, span: Span, treeSource: SourceFile)(using Context): Unit =
       registerOccurrence(symbol, span, SymbolOccurrence.Role.REFERENCE, treeSource)
 
-    private def registerDefinition(sym: Symbol, span: Span, symkinds: Set[SymbolKind], treeSource: SourceFile)(using Context) =
+    private def registerDefinition(sym: Symbol, span: Span, symkinds: Set[SymbolKind], treeSource: SourceFile, enclosingSpan: Option[Span] = None)(using Context) =
       val sname = sym.symbolName
       val finalSpan = if !span.hasLength || !sym.is(Given) || namePresentInSource(sym, span, treeSource) then
         span
@@ -568,7 +569,7 @@ private[semanticdb] object ExtractSemanticDB:
         Span(span.start)
 
       if namePresentInSource(sym, span, treeSource) || sym.isAnonymousClass then
-        registerOccurrence(sname, finalSpan, SymbolOccurrence.Role.DEFINITION, treeSource)
+        registerOccurrence(sname, finalSpan, SymbolOccurrence.Role.DEFINITION, treeSource, enclosingSpan)
       if !sym.is(Package) then
         registerSymbol(sym, symkinds)
 
